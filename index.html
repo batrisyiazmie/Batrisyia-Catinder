@@ -1,0 +1,412 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Paws & Preferences — Find Your Favourite Kitty</title>
+  <style>
+    :root{
+      --bg:#0f1724;
+      --card-bg: #ffffff;
+      --accent: #ff6b6b;
+      --muted:#9aa4b2;
+    }
+    html,body{height:100%;margin:0;font-family:Inter,system-ui,Segoe UI,Roboto,Helvetica,Arial; background:linear-gradient(180deg,#081028 0%, #071427 60%); color:#0b1220}
+    .app {
+      min-height:100vh;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+      padding:18px;
+      box-sizing:border-box;
+      gap:20px;
+      flex-direction:column;
+    }
+
+    .card-area {
+      width:100%;
+      max-width:420px;
+      height:72vh;
+      max-height:720px;
+      position:relative;
+      touch-action:none;
+      display:flex;
+      align-items:center;
+      justify-content:center;
+    }
+
+    .card {
+      position:absolute;
+      width:92%;
+      height:86%;
+      max-width:380px;
+      max-height:620px;
+      border-radius:14px;
+      overflow:hidden;
+      box-shadow: 0 12px 30px rgba(2,6,23,0.5);
+      background:var(--card-bg);
+      display:flex;
+      flex-direction:column;
+      user-select:none;
+      transition: transform 250ms ease, opacity 250ms ease;
+      will-change: transform, opacity;
+      left:50%;
+      transform:translateX(-50%) translateY(0) rotate(0deg);
+    }
+
+    .card img {
+      width:100%;
+      height:100%;
+      object-fit:cover;
+      display:block;
+      background:linear-gradient(90deg,#eee,#ddd);
+    }
+
+    .card .meta {
+      position:absolute;
+      bottom:0;
+      left:0;
+      right:0;
+      padding:10px 14px;
+      background:linear-gradient(0deg, rgba(10,10,10,0.55), rgba(0,0,0,0.18));
+      color:white;
+      display:flex;
+      justify-content:space-between;
+      align-items:center;
+      font-size:14px;
+      backdrop-filter: blur(4px);
+    }
+
+    .indicator {
+      position:absolute;
+      top:20px;
+      left:20px;
+      font-weight:800;
+      padding:8px 12px;
+      border-radius:8px;
+      opacity:0;
+      transform:scale(0.9);
+      transition:opacity 120ms ease, transform 120ms ease;
+      pointer-events:none;
+    }
+    .indicator.like{background: rgba(18, 185, 134, 0.95); color:white; left:20px;}
+    .indicator.nope{background: rgba(255, 108, 108, 0.95); color:white; right:20px; left:auto;}
+
+    .controls {
+      display:flex;
+      gap:12px;
+      align-items:center;
+      justify-content:center;
+      margin-top:10px;
+    }
+    .btn {
+      background:transparent;
+      border:2px solid rgba(255,255,255,0.08);
+      color:white;
+      padding:8px 14px;
+      border-radius:8px;
+      font-weight:600;
+      cursor:pointer;
+    }
+    .btn.ghost{background:rgba(255,255,255,0.04)}
+    .btn.like {background:var(--accent);border-color:var(--accent);}
+
+    .summary {
+      width:100%;
+      max-width:420px;
+      background:#fff;
+      border-radius:10px;
+      padding:18px;
+      box-shadow: 0 10px 30px rgba(2,6,23,0.6);
+    }
+    .summary h3{margin:0 0 8px;color:#0b1220}
+    .thumbs {display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+    .thumbs img{width:84px;height:84px;object-fit:cover;border-radius:8px}
+
+    /* small hint */
+    .hint {color:var(--muted);font-size:12px;margin-top:6px;text-align:center}
+    @media (max-width:420px){
+      .card-area{height:70vh}
+      .card{height:78%}
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <h1 style="color:white;margin:6px 0 0">Nur Batrisyia Azmie's CaTinders</h1>
+    <p style="color:rgba(255,255,255,0.75);margin:0 0 14px">Swipe right to like, left to dislike — find your favourite kitty 🐾</p>
+
+    <div class="card-area" id="cardArea" aria-live="polite"></div>
+
+    <div class="controls" id="controls">
+      <button class="btn ghost" id="undoBtn" disabled>Undo</button>
+      <button class="btn" id="dislikeBtn">Dislike ✖️</button>
+      <button class="btn like" id="likeBtn">Like ❤️</button>
+    </div>
+
+    <div id="summaryContainer" style="width:100%;max-width:420px;margin-top:10px"></div>
+
+    <p class="hint">Tip: you can also tap the Like / Dislike buttons. Works on touch or mouse.</p>
+  </div>
+
+<script>
+
+const NUM_CATS = 20;      
+const cardArea = document.getElementById('cardArea');
+const summaryContainer = document.getElementById('summaryContainer');
+
+let cards = [];           
+let currentIndex = 0;     
+let liked = [];
+let history = [];       
+
+
+function buildCatUrls(n){
+  const urls = [];
+  for(let i=0;i<n;i++){
+    
+    urls.push(`https://cataas.com/cat?${Date.now()}-${i}`);
+  }
+  return urls;
+}
+
+function createCard(obj, posIdx){
+  const card = document.createElement('div');
+  card.className = 'card';
+  card.dataset.id = obj.id;
+
+  // image
+  const img = document.createElement('img');
+  img.src = obj.url;
+  img.alt = 'Cute cat';
+  card.appendChild(img);
+
+  // indicator elements
+  const likeBadge = document.createElement('div');
+  likeBadge.className='indicator like';
+  likeBadge.textContent='LIKE';
+  likeBadge.style.left='16px';
+  card.appendChild(likeBadge);
+
+  const nopeBadge = document.createElement('div');
+  nopeBadge.className='indicator nope';
+  nopeBadge.textContent='NOPE';
+  card.appendChild(nopeBadge);
+
+  // meta stripe
+  const meta = document.createElement('div');
+  meta.className='meta';
+  meta.innerHTML = `<div>Cat #${obj.id}</div><div style="opacity:.9;font-size:13px;">${Math.floor(Math.random()*1000)} likes</div>`;
+  card.appendChild(meta);
+
+  // stacking transform
+  const offset = posIdx * 8;
+  const scale = 1 - posIdx*0.02;
+  card.style.transform = `translateX(-50%) translateY(${offset}px) scale(${scale}) rotate(0deg)`;
+  card.style.zIndex = 100 - posIdx;
+
+  attachDragHandlers(card);
+
+  return card;
+}
+
+function renderDeck(){
+  cardArea.innerHTML = '';
+  for(let i=currentIndex; i<cards.length; i++){
+    const posIdx = i - currentIndex;
+    const el = createCard(cards[i], posIdx);
+    cardArea.appendChild(el);
+  }
+
+  if(currentIndex >= cards.length) {
+    showSummary();
+  }
+}
+
+// DRAG logic (touch & mouse)
+function attachDragHandlers(card){
+  let startX=0, startY=0, currentX=0, currentY=0, dragging=false;
+
+  const threshold = 80; 
+
+  const likeBadge = card.querySelector('.indicator.like');
+  const nopeBadge = card.querySelector('.indicator.nope');
+
+  function transformCard(x,y,rot){
+    card.style.transition = 'transform 0ms';
+    card.style.transform = `translateX(calc(-50% + ${x}px)) translateY(${y}px) rotate(${rot}deg)`;
+  }
+
+  function release(){
+    if(!dragging) return;
+    dragging=false;
+    const dx = currentX - startX;
+    if (dx > threshold) {
+      // like
+      likeCard(card, dx);
+    } else if (dx < -threshold) {
+      // dislike
+      dislikeCard(card, dx);
+    } else {
+      // reset
+      card.style.transition = 'transform 250ms cubic-bezier(.2,.8,.2,1)';
+      card.style.transform = `translateX(-50%) translateY(0px) rotate(0deg)`;
+      likeBadge.style.opacity = nopeBadge.style.opacity = 0;
+    }
+    removeWindowHandlers();
+  }
+
+  function addWindowHandlers(){
+    window.addEventListener('mousemove', onMove);
+    window.addEventListener('mouseup', onEnd);
+    window.addEventListener('touchmove', onMove, {passive:false});
+    window.addEventListener('touchend', onEnd);
+  }
+  function removeWindowHandlers(){
+    window.removeEventListener('mousemove', onMove);
+    window.removeEventListener('mouseup', onEnd);
+    window.removeEventListener('touchmove', onMove);
+    window.removeEventListener('touchend', onEnd);
+  }
+
+  function onStart(e){
+    e.preventDefault();
+    dragging=true;
+    startX = (e.touches ? e.touches[0].clientX : e.clientX);
+    startY = (e.touches ? e.touches[0].clientY : e.clientY);
+    currentX = startX; currentY = startY;
+    card.style.transition='transform 0ms';
+    addWindowHandlers();
+  }
+  function onMove(e){
+    if(!dragging) return;
+    e.preventDefault();
+    currentX = (e.touches ? e.touches[0].clientX : e.clientX);
+    currentY = (e.touches ? e.touches[0].clientY : e.clientY);
+    const dx = currentX - startX;
+    const dy = currentY - startY;
+    const rot = dx * 0.08;
+    transformCard(dx, Math.abs(dy)*0.2, rot);
+
+    // show badges
+    const alpha = Math.min(Math.abs(dx)/120, 1);
+    if(dx>0){
+      likeBadge.style.opacity = alpha;
+      likeBadge.style.transform = `scale(${0.9 + alpha*0.15})`;
+      nopeBadge.style.opacity = 0;
+    } else {
+      nopeBadge.style.opacity = alpha;
+      nopeBadge.style.transform = `scale(${0.9 + alpha*0.15})`;
+      likeBadge.style.opacity = 0;
+    }
+  }
+  function onEnd(){ release(); }
+
+  
+  card.addEventListener('mousedown', onStart);
+  card.addEventListener('touchstart', onStart, {passive:false});
+}
+
+function likeCard(card, dx){
+  card.style.transition='transform 400ms cubic-bezier(.2,.9,.3,1), opacity 300ms';
+  const offX = window.innerWidth * 1.2;
+  const rot = 25;
+  card.style.transform = `translateX(calc(-50% + ${offX}px)) translateY(0px) rotate(${rot}deg)`;
+  card.style.opacity = 0;
+  const id = card.dataset.id;
+  liked.push(cards[currentIndex]);
+  history.push({action:'like', card:cards[currentIndex]});
+  currentIndex++;
+  setTimeout(renderDeck, 420);
+}
+
+function dislikeCard(card, dx){
+  card.style.transition='transform 400ms cubic-bezier(.2,.9,.3,1), opacity 300ms';
+  const offX = window.innerWidth * -1.2;
+  const rot = -25;
+  card.style.transform = `translateX(calc(-50% + ${offX}px)) translateY(0px) rotate(${rot}deg)`;
+  card.style.opacity = 0;
+  history.push({action:'dislike', card:cards[currentIndex]});
+  currentIndex++;
+  setTimeout(renderDeck, 420);
+}
+
+document.getElementById('likeBtn').addEventListener('click', ()=>{
+  const top = cardArea.querySelector('.card');
+  if(!top) return;
+  likeCard(top, 200);
+});
+document.getElementById('dislikeBtn').addEventListener('click', ()=>{
+  const top = cardArea.querySelector('.card');
+  if(!top) return;
+  dislikeCard(top, -200);
+});
+document.getElementById('undoBtn').addEventListener('click', ()=>{
+  if(history.length===0) return;
+  const last = history.pop();
+  currentIndex--;
+  if(last.action === 'like'){
+    liked.pop();
+  }
+  renderDeck();
+  updateUndoBtn();
+});
+
+function updateUndoBtn(){
+  document.getElementById('undoBtn').disabled = history.length===0;
+}
+
+function showSummary(){
+  const container = document.createElement('div');
+  container.className='summary';
+  container.innerHTML = `<h3>You liked ${liked.length} ${liked.length===1?'cat':'cats'}</h3>
+    <p style="color:#374151;margin-top:8px">These are the ones you liked:</p>`;
+  const thumbs = document.createElement('div');
+  thumbs.className='thumbs';
+  if(liked.length===0){
+    thumbs.innerHTML = '<div style="color:#667085">No liked cats — try again!</div>';
+  } else {
+    liked.forEach((c)=> {
+      const im = document.createElement('img');
+      im.src = c.url;
+      thumbs.appendChild(im);
+    });
+  }
+  container.appendChild(thumbs);
+
+  const btn = document.createElement('button');
+  btn.className='btn ghost';
+  btn.style.marginTop='12px';
+  btn.textContent='Try again';
+  btn.onclick = ()=> {
+    // reset
+    currentIndex = 0;
+    liked = [];
+    history = [];
+    document.getElementById('undoBtn').disabled=false;
+    summaryContainer.innerHTML='';
+    init();
+  }
+  container.appendChild(btn);
+
+  summaryContainer.innerHTML='';
+  summaryContainer.appendChild(container);
+}
+
+function init(){
+  summaryContainer.innerHTML='';
+  const urls = buildCatUrls(NUM_CATS);
+  cards = urls.map((u, idx) => ({id: idx+1, url: u}));
+  currentIndex = 0;
+  liked = [];
+  history = [];
+  renderDeck();
+  updateUndoBtn();
+}
+
+// kick off
+init();
+
+</script>
+</body>
+</html>
